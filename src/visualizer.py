@@ -1,4 +1,4 @@
-"""Модуль визуализации черной дыры и траекторий фотонов."""
+"""Модуль визуализации черной дыры, траекторий фотонов и анимации."""
 
 from pathlib import Path
 from typing import List, Tuple, Optional, Dict, Any, Union
@@ -8,48 +8,97 @@ import matplotlib.animation as animation
 from matplotlib.lines import Line2D
 import numpy as np
 
-from utils import STYLE_CONFIG, apply_space_style, ensure_output_dir, TrajectoryData
+from config import (
+    STYLE_CONFIG,
+    VISUALIZER_CONFIG,
+    TEXT_CONFIG,
+    MSG_CONFIG,
+    InvalidRayTypeError,
+    AnimationExportError,
+    SimulationParameterError,
+)
+from utils import apply_space_style, ensure_output_dir
 
 
 class Visualizer:
-    """Класс для построения графиков и сохранения результатов моделирования."""
+    """Класс для построения графиков и сохранения результатов моделирования.
 
-    def __init__(self, fig_size: Tuple[int, int] = (16, 9)) -> None:
-        """Инициализирует полотно визуализации с заданными пропорциями."""
+    Attributes:
+        fig (plt.Figure): Объект фигуры matplotlib.
+        ax (plt.Axes): Объект координатных осей matplotlib.
+    """
+
+    def __init__(self, fig_size: Optional[Tuple[int, int]] = None) -> None:
+        """Инициализирует полотно визуализации с заданными пропорциями.
+
+        Args:
+            fig_size (Optional[Tuple[int, int]], optional): Размеры фигуры (ширина, высота)
+                в дюймах. Если не указано, берется значение из VISUALIZER_CONFIG.
+        """
         apply_space_style()
-        self.fig, self.ax = plt.subplots(figsize=fig_size)
+        f_size = fig_size if fig_size is not None else VISUALIZER_CONFIG["default_fig_size"]
+        self.fig, self.ax = plt.subplots(figsize=f_size)
         self._trajectories: List[Dict[str, Any]] = []
         self._static_lines: List[Line2D] = []
         self._setup_canvas()
 
     def _setup_canvas(self) -> None:
-        """Настраивает сетку, равный масштаб осей и базовую разметку."""
+        """Настраивает сетку, равный масштаб осей и базовую разметку графика."""
         self.ax.set_aspect("equal")
+        self.ax.set_axisbelow(True)
         self.ax.grid(True)
-        self.ax.set_xlabel("X [$r_s$]")
-        self.ax.set_ylabel("Y [$r_s$]")
+        self.ax.set_xlabel(TEXT_CONFIG["axis_x"])
+        self.ax.set_ylabel(TEXT_CONFIG["axis_y"])
         self.ax.set_title(
-            "Траектории фотонов вблизи горизонта событий",
+            TEXT_CONFIG["title_main"],
             color=STYLE_CONFIG["text_color"],
-            pad=15,
-            fontsize=12,
+            pad=VISUALIZER_CONFIG["title_pad"],
+            fontsize=VISUALIZER_CONFIG["title_fontsize"],
             fontweight="bold"
         )
 
     def draw_black_hole(self, rs: float = 1.0) -> None:
-        """Отрисовывает черную дыру как сплошной черный диск без вспомогательных линий."""
+        """Отрисовывает черную дыру как сплошной черный диск радиуса Шварцшильда.
+
+        Args:
+            rs (float, optional): Радиус Шварцшильда (> 0). По умолчанию 1.0.
+
+        Raises:
+            SimulationParameterError: Если радиус rs <= 0.
+        """
+        if rs <= 0:
+            raise SimulationParameterError(
+                MSG_CONFIG["err_invalid_params"].format(rs=rs, b=1.0, phi_0=0.1)
+            )
+
         black_hole = patches.Circle(
             (0, 0),
             rs,
             facecolor=STYLE_CONFIG["horizon_color"],
             edgecolor="none",
-            zorder=5,
-            label=f"Черная дыра ($r_s$)"
+            zorder=VISUALIZER_CONFIG["black_hole_zorder"],
+            label=TEXT_CONFIG["legend_bh"].format(rs=rs)
         )
         self.ax.add_patch(black_hole)
 
     def _resolve_ray_colors(self, ray_type: str) -> Tuple[str, str]:
-        """Определяет цветовую температуру луча в зависимости от характера траектории."""
+        """Определяет цветовую схему луча в зависимости от характера траектории.
+
+        Args:
+            ray_type (str): Тип траектории ('capture', 'critical' или 'escape').
+
+        Returns:
+            Tuple[str, str]: Кортеж (цвет ядра луча, цвет свечения шлейфа).
+
+        Raises:
+            InvalidRayTypeError: Если передан неизвестный тип луча.
+        """
+        allowed_types = ("capture", "critical", "escape")
+        if ray_type not in allowed_types:
+            raise InvalidRayTypeError(
+                MSG_CONFIG["err_invalid_ray"].format(ray_type=ray_type, allowed=allowed_types)
+            )
+
         if ray_type == "capture":
             return STYLE_CONFIG["ray_capture_core"], STYLE_CONFIG["ray_capture_glow"]
         if ray_type == "critical":
@@ -61,26 +110,50 @@ class Visualizer:
         item: Any,
         crop_box: Optional[float] = None
     ) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray], str]:
-        """Извлекает координаты, время и статус из объекта симуляции или кортежа."""
+        """Извлекает и валидирует координаты, время и тип луча из входного объекта.
+
+        Args:
+            item (Any): Объект симуляции с атрибутами (x, y) или кортеж массивов.
+            crop_box (Optional[float], optional): Граница обрезки координат по модулю.
+
+        Returns:
+            Tuple[np.ndarray, np.ndarray, Optional[np.ndarray], str]:
+                Кортеж (x_arr, y_arr, t_arr, ray_type).
+
+        Raises:
+            SimulationParameterError: Если входной элемент не содержит валидных координат.
+        """
         ray_type = "escape"
-        t_arr = None
+        t_arr: Optional[np.ndarray] = None
 
         if hasattr(item, "x") and hasattr(item, "y"):
+            if item.x is None or item.y is None:
+                raise SimulationParameterError(
+                    MSG_CONFIG["err_invalid_traj_item"].format(item_type=type(item).__name__)
+                )
             x_arr = np.asarray(item.x, dtype=float)
             y_arr = np.asarray(item.y, dtype=float)
             status = getattr(item, "status", "")
-            if status == "В черной дыре":
+            if status == TEXT_CONFIG["stat_capture"]:
                 ray_type = "capture"
             elif hasattr(item, "b") and hasattr(item, "r_s"):
-                if abs(abs(item.b) - np.sqrt(27.0) / 2.0 * item.r_s) < 0.05:
+                b_crit = np.sqrt(27.0) / 2.0 * item.r_s
+                if abs(abs(item.b) - b_crit) < VISUALIZER_CONFIG["critical_b_tolerance"]:
                     ray_type = "critical"
-        elif len(item) == 3:
+        elif isinstance(item, (tuple, list)) and len(item) in (2, 3):
             x_arr = np.asarray(item[0], dtype=float)
             y_arr = np.asarray(item[1], dtype=float)
-            t_arr = np.asarray(item[2], dtype=float)
+            if len(item) == 3:
+                t_arr = np.asarray(item[2], dtype=float)
         else:
-            x_arr = np.asarray(item[0], dtype=float)
-            y_arr = np.asarray(item[1], dtype=float)
+            raise SimulationParameterError(
+                MSG_CONFIG["err_invalid_traj_item"].format(item_type=type(item).__name__)
+            )
+
+        if x_arr.ndim != 1 or y_arr.ndim != 1 or len(x_arr) != len(y_arr):
+            raise SimulationParameterError(
+                MSG_CONFIG["err_invalid_traj_item"].format(item_type="Несовпадение размерностей X и Y")
+            )
 
         if crop_box is not None and len(x_arr) > 0:
             mask = (np.abs(x_arr) <= crop_box) & (np.abs(y_arr) <= crop_box)
@@ -99,13 +172,21 @@ class Visualizer:
         trajectories: List[Any],
         ray_types: Optional[List[str]] = None,
         labels: Optional[List[str]] = None,
-        crop_box: Optional[float] = 12.0
+        crop_box: Optional[float] = None
     ) -> None:
-        """Отображает набор переданных траекторий фотонов с неоновым шлейфом."""
+        """Отображает набор переданных траекторий фотонов с неоновым свечением.
+
+        Args:
+            trajectories (List[Any]): Список объектов симуляций или кортежей координат.
+            ray_types (Optional[List[str]], optional): Список принудительно заданных типов лучей.
+            labels (Optional[List[str]], optional): Список подписей лучей для легенды.
+            crop_box (Optional[float], optional): Размер области обрезки координат.
+        """
         self._trajectories = []
+        c_box = crop_box if crop_box is not None else VISUALIZER_CONFIG["default_crop_box"]
 
         for idx, item in enumerate(trajectories):
-            x_arr, y_arr, t_arr, inferred_type = self._extract_trajectory_data(item, crop_box)
+            x_arr, y_arr, t_arr, inferred_type = self._extract_trajectory_data(item, c_box)
 
             if len(x_arr) == 0 or len(y_arr) == 0:
                 continue
@@ -119,24 +200,26 @@ class Visualizer:
                 "t": t_arr,
                 "type": r_type,
                 "c_core": c_core,
-                "c_glow": c_glow
+                "c_glow": c_glow,
             })
 
             label = labels[idx] if labels and idx < len(labels) else None
 
             g_line, = self.ax.plot(
-                x_arr, y_arr,
+                x_arr,
+                y_arr,
                 color=c_glow,
-                linewidth=3.0,
-                alpha=0.3,
-                zorder=3
+                linewidth=VISUALIZER_CONFIG["glow_linewidth"],
+                alpha=VISUALIZER_CONFIG["glow_alpha"],
+                zorder=VISUALIZER_CONFIG["glow_zorder"]
             )
             c_line, = self.ax.plot(
-                x_arr, y_arr,
+                x_arr,
+                y_arr,
                 color=c_core,
-                linewidth=1.0,
-                alpha=0.95,
-                zorder=4,
+                linewidth=VISUALIZER_CONFIG["core_linewidth"],
+                alpha=VISUALIZER_CONFIG["core_alpha"],
+                zorder=VISUALIZER_CONFIG["core_zorder"],
                 label=label
             )
             self._static_lines.extend([g_line, c_line])
@@ -149,7 +232,15 @@ class Visualizer:
         b_theory_min: Optional[float] = None,
         b_theory_max: Optional[float] = None
     ) -> None:
-        """Строит график сопоставления численного расчета с теоретической формулой alpha = 2rs / b."""
+        """Строит график сопоставления численного расчета с формулой Эйнштейна alpha = 2*rs/b.
+
+        Args:
+            b_numerical (np.ndarray): Массив прицельных параметров численного решения.
+            alpha_numerical (np.ndarray): Массив углов отклонения численного решения.
+            rs (float, optional): Радиус Шварцшильда. По умолчанию 1.0.
+            b_theory_min (Optional[float], optional): Нижняя граница b для кривой теории.
+            b_theory_max (Optional[float], optional): Верхняя граница b для кривой теории.
+        """
         self.ax.clear()
         self.ax.set_aspect("auto")
         self.ax.grid(True)
@@ -164,45 +255,53 @@ class Visualizer:
         alpha_theory = (2.0 * rs) / b_theory
 
         self.ax.plot(
-            b_theory, alpha_theory,
+            b_theory,
+            alpha_theory,
             color=STYLE_CONFIG["theory_line"],
             linewidth=2.0,
             linestyle="--",
-            label=r"Теория ($\alpha = 2r_s / b$)"
+            label=TEXT_CONFIG["legend_theory"]
         )
         self.ax.scatter(
-            b_num, alpha_num,
+            b_num,
+            alpha_num,
             color=STYLE_CONFIG["numeric_points"],
             s=35,
             edgecolors=STYLE_CONFIG["ray_escape_core"],
             linewidths=0.8,
-            zorder=5,
-            label="Численное решение"
+            zorder=VISUALIZER_CONFIG["black_hole_zorder"],
+            label=TEXT_CONFIG["legend_numerical"]
         )
         self.ax.plot(
-            b_num, alpha_num,
+            b_num,
+            alpha_num,
             color=STYLE_CONFIG["numeric_points"],
             linewidth=1.0,
             alpha=0.4
         )
 
-        self.ax.set_xlabel("Прицельный параметр $b$ [$r_s$]")
-        self.ax.set_ylabel("Угол отклонения $\\alpha$ [рад]")
+        self.ax.set_xlabel(TEXT_CONFIG["label_b"])
+        self.ax.set_ylabel(TEXT_CONFIG["label_alpha"])
         self.ax.set_title(
-            "Зависимость угла отклонения фотона от прицельного параметра",
+            TEXT_CONFIG["title_comparison"],
             color=STYLE_CONFIG["text_color"],
-            pad=15,
-            fontsize=12,
+            pad=VISUALIZER_CONFIG["title_pad"],
+            fontsize=VISUALIZER_CONFIG["title_fontsize"],
             fontweight="bold"
         )
 
     def set_limits(self, x_limit: Tuple[float, float], y_limit: Tuple[float, float]) -> None:
-        """Задает видимые границы координатной сетки."""
+        """Задает видимые границы координатной сетки графика.
+
+        Args:
+            x_limit (Tuple[float, float]): Диапазон оси X (min, max).
+            y_limit (Tuple[float, float]): Диапазон оси Y (min, max).
+        """
         self.ax.set_xlim(x_limit)
         self.ax.set_ylim(y_limit)
 
     def finalize(self) -> None:
-        """Размещает легенду (если есть элементы с метками) и настраивает стили."""
+        """Оформляет легенду графика, если на полотне присутствуют именованные элементы."""
         handles, _ = self.ax.get_legend_handles_labels()
         if handles:
             legend = self.ax.legend(
@@ -210,14 +309,19 @@ class Visualizer:
                 facecolor=STYLE_CONFIG["bg_axes"],
                 edgecolor=STYLE_CONFIG["grid_color"],
                 labelcolor=STYLE_CONFIG["text_color"],
-                framealpha=0.85
+                framealpha=VISUALIZER_CONFIG["legend_framealpha"]
             )
-            legend.get_frame().set_linewidth(0.8)
+            legend.get_frame().set_linewidth(VISUALIZER_CONFIG["legend_linewidth"])
 
     def _prepare_animation_data(self) -> Tuple[List[Dict[str, Any]], float]:
-        """Формирует данные параметризации по времени t или по длине дуги."""
+        """Формирует данные параметризации по времени или по длине дуги для анимации.
+
+        Returns:
+            Tuple[List[Dict[str, Any]], float]:
+                Список словарей с параметризованными траекториями и глобальный максимум параметра.
+        """
         has_time = all(tr["t"] is not None for tr in self._trajectories)
-        prepared = []
+        prepared: List[Dict[str, Any]] = []
 
         if has_time:
             global_max_param = max(float(tr["t"][-1]) for tr in self._trajectories)
@@ -228,7 +332,7 @@ class Visualizer:
                     "param": tr["t"],
                     "max_param": float(tr["t"][-1]),
                     "c_core": tr["c_core"],
-                    "c_glow": tr["c_glow"]
+                    "c_glow": tr["c_glow"],
                 })
         else:
             for tr in self._trajectories:
@@ -242,7 +346,7 @@ class Visualizer:
                     "param": s,
                     "max_param": float(s[-1]),
                     "c_core": tr["c_core"],
-                    "c_glow": tr["c_glow"]
+                    "c_glow": tr["c_glow"],
                 })
             global_max_param = max((p["max_param"] for p in prepared), default=1.0)
 
@@ -258,20 +362,24 @@ class Visualizer:
         fps: int,
         duration: float
     ) -> None:
-        """Создает анимацию движения фотонов с поддержкой шкалы времени и blitting."""
+        """Создает и сохраняет анимацию движения фотонов с использованием blitting.
+
+        Args:
+            out_path (Path): Путь к выходному видео/GIF файлу.
+            dpi (int): Разрешение кадра (точек на дюйм).
+            fps (int): Частота кадров в секунду.
+            duration (float): Длительность анимации в секундах.
+
+        Raises:
+            AnimationExportError: Если нет траекторий или формат файла не поддерживается.
+            FileNotFoundError: Если для записи MP4 не найден FFmpeg.
+        """
         if not self._trajectories:
-            raise ValueError(
-                "Нет данных траекторий для создания анимации. "
-                "Сначала вызовите plot_trajectories()."
-            )
+            raise AnimationExportError(MSG_CONFIG["err_no_data_anim"])
 
         ext = out_path.suffix.lower()
         if ext == ".mp4" and not animation.FFMpegWriter.isAvailable():
-            raise FileNotFoundError(
-                "Утилита FFmpeg не найдена в системе. Установите её "
-                "(например, winget install Gyan.FFmpeg) "
-                "или сохраняйте файл с расширением .gif"
-            )
+            raise FileNotFoundError(MSG_CONFIG["err_ffmpeg"])
 
         for line in self._static_lines:
             line.set_visible(False)
@@ -280,36 +388,61 @@ class Visualizer:
         actual_fps = min(fps, 25) if ext == ".gif" else fps
         num_frames = max(int(actual_fps * duration), 25)
 
-        anim_artists = []
-        flat_artists = []
+        anim_artists: List[Dict[str, Line2D]] = []
+        flat_artists: List[Line2D] = []
+
         for p in path_data:
             glow_trail, = self.ax.plot(
-                [], [], color=p["c_glow"], linewidth=3.0, alpha=0.3, zorder=3, animated=True
+                [], [],
+                color=p["c_glow"],
+                linewidth=VISUALIZER_CONFIG["glow_linewidth"],
+                alpha=VISUALIZER_CONFIG["glow_alpha"],
+                zorder=VISUALIZER_CONFIG["glow_zorder"],
+                animated=True
             )
             core_trail, = self.ax.plot(
-                [], [], color=p["c_core"], linewidth=1.0, alpha=0.95, zorder=4, animated=True
+                [], [],
+                color=p["c_core"],
+                linewidth=VISUALIZER_CONFIG["core_linewidth"],
+                alpha=VISUALIZER_CONFIG["core_alpha"],
+                zorder=VISUALIZER_CONFIG["core_zorder"],
+                animated=True
             )
             head_glow, = self.ax.plot(
-                [], [], marker="o", markersize=6, color=p["c_glow"], alpha=0.6, zorder=6, animated=True
+                [], [],
+                marker="o",
+                markersize=VISUALIZER_CONFIG["head_glow_size"],
+                color=p["c_glow"],
+                alpha=VISUALIZER_CONFIG["head_glow_alpha"],
+                zorder=VISUALIZER_CONFIG["head_glow_zorder"],
+                animated=True
             )
             head_core, = self.ax.plot(
-                [], [], marker="o", markersize=3, color="#ffffff", alpha=1.0, zorder=7, animated=True
+                [], [],
+                marker="o",
+                markersize=VISUALIZER_CONFIG["head_core_size"],
+                color=STYLE_CONFIG["head_core"],
+                alpha=VISUALIZER_CONFIG["head_core_alpha"],
+                zorder=VISUALIZER_CONFIG["head_core_zorder"],
+                animated=True
             )
             entry = {
                 "glow": glow_trail,
                 "core": core_trail,
                 "h_glow": head_glow,
-                "h_core": head_core
+                "h_core": head_core,
             }
             anim_artists.append(entry)
             flat_artists.extend(entry.values())
 
-        def init():
+        def init() -> List[Line2D]:
+            """Очищает данные линий перед стартом анимации."""
             for art in flat_artists:
                 art.set_data([], [])
             return flat_artists
 
-        def update(frame_idx: int):
+        def update(frame_idx: int) -> List[Line2D]:
+            """Обновляет координаты шлейфа и головной точки каждого луча на кадре frame_idx."""
             progress = frame_idx / max(1, num_frames - 1)
             current_val = progress * max_param_val
 
@@ -358,7 +491,7 @@ class Visualizer:
             writer = animation.FFMpegWriter(fps=actual_fps, codec="h264")
             anim.save(out_path, writer=writer, dpi=dpi)
         else:
-            raise ValueError(f"Неподдерживаемый формат анимации: {ext}")
+            raise AnimationExportError(MSG_CONFIG["err_anim_format"].format(ext=ext))
 
         for art in flat_artists:
             art.remove()
@@ -367,25 +500,32 @@ class Visualizer:
 
     def save(
         self,
-        filepath: str | Path,
+        filepath: Union[str, Path],
         dpi: Optional[int] = None,
-        fps: int = 25,
-        duration: float = 3.0
+        fps: int = VISUALIZER_CONFIG["default_fps"],
+        duration: float = VISUALIZER_CONFIG["default_duration"]
     ) -> None:
-        """Сохраняет изображение или анимацию в зависимости от расширения."""
+        """Сохраняет статичное изображение или анимацию в зависимости от расширения файла.
+
+        Args:
+            filepath (Union[str, Path]): Путь к сохраняемому файлу (.png, .mp4, .gif).
+            dpi (Optional[int], optional): Разрешение сохранения.
+            fps (int, optional): Частота кадров для анимации.
+            duration (float, optional): Длительность анимации в секундах.
+        """
         out_path = Path(filepath)
         ensure_output_dir(out_path.parent)
         self.finalize()
 
         ext = out_path.suffix.lower()
         if ext in (".gif", ".mp4"):
-            target_dpi = dpi if dpi is not None else 65
+            target_dpi = dpi if dpi is not None else VISUALIZER_CONFIG["default_anim_dpi"]
             self._save_animation(out_path, dpi=target_dpi, fps=fps, duration=duration)
         else:
-            target_dpi = dpi if dpi is not None else 400
+            target_dpi = dpi if dpi is not None else VISUALIZER_CONFIG["default_static_dpi"]
             self.fig.savefig(out_path, dpi=target_dpi, facecolor=self.fig.get_facecolor())
 
     def show(self) -> None:
-        """Отображает окно графика."""
+        """Отображает интерактивное окно с графиком."""
         self.finalize()
         plt.show()
