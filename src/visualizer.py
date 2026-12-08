@@ -44,11 +44,15 @@ class Visualizer:
 
     def _setup_canvas(self) -> None:
         """Настраивает сетку, равный масштаб осей и базовую разметку графика."""
+        ax_label_fs = VISUALIZER_CONFIG["axis_label_fontsize"]
+        tick_label_fs = VISUALIZER_CONFIG["tick_label_fontsize"]
+
         self.ax.set_aspect("equal")
         self.ax.set_axisbelow(True)
         self.ax.grid(True)
-        self.ax.set_xlabel(TEXT_CONFIG["axis_x"])
-        self.ax.set_ylabel(TEXT_CONFIG["axis_y"])
+        self.ax.set_xlabel(TEXT_CONFIG["axis_x"], fontsize=ax_label_fs, labelpad=8)
+        self.ax.set_ylabel(TEXT_CONFIG["axis_y"], fontsize=ax_label_fs, labelpad=8)
+        self.ax.tick_params(axis="both", labelsize=tick_label_fs)
         self.ax.set_title(
             TEXT_CONFIG["title_main"],
             color=STYLE_CONFIG["text_color"],
@@ -242,8 +246,10 @@ class Visualizer:
             b_theory_max (Optional[float], optional): Верхняя граница b для кривой теории.
         """
         self.ax.clear()
+        self.ax.set_facecolor(STYLE_CONFIG["comparison_bg"])
+        self.fig.patch.set_facecolor(STYLE_CONFIG["comparison_bg"])
         self.ax.set_aspect("auto")
-        self.ax.grid(True)
+        self.ax.grid(True, color=STYLE_CONFIG["comparison_grid_color"], linestyle="--", alpha=0.6)
 
         b_num = np.asarray(b_numerical, dtype=float)
         alpha_num = np.asarray(alpha_numerical, dtype=float)
@@ -257,7 +263,7 @@ class Visualizer:
         self.ax.plot(
             b_theory,
             alpha_theory,
-            color=STYLE_CONFIG["theory_line"],
+            color=STYLE_CONFIG["comparison_theory_line"],
             linewidth=2.0,
             linestyle="--",
             label=TEXT_CONFIG["legend_theory"]
@@ -265,26 +271,28 @@ class Visualizer:
         self.ax.scatter(
             b_num,
             alpha_num,
-            color=STYLE_CONFIG["numeric_points"],
-            s=35,
-            edgecolors=STYLE_CONFIG["ray_escape_core"],
-            linewidths=0.8,
+            color=STYLE_CONFIG["comparison_numerical_points"],
+            s=60,
+            edgecolors=STYLE_CONFIG["lensing_point_edge"],
+            linewidths=1.2,
             zorder=VISUALIZER_CONFIG["black_hole_zorder"],
             label=TEXT_CONFIG["legend_numerical"]
         )
         self.ax.plot(
             b_num,
             alpha_num,
-            color=STYLE_CONFIG["numeric_points"],
-            linewidth=1.0,
-            alpha=0.4
+            color=STYLE_CONFIG["comparison_numeric_line"],
+            linewidth=1.0
         )
 
-        self.ax.set_xlabel(TEXT_CONFIG["label_b"])
-        self.ax.set_ylabel(TEXT_CONFIG["label_alpha"])
+        ax_label_fs = VISUALIZER_CONFIG["axis_label_fontsize"]
+        tick_label_fs = VISUALIZER_CONFIG["tick_label_fontsize"]
+        self.ax.set_xlabel(TEXT_CONFIG["label_b"], fontsize=ax_label_fs, labelpad=8, color=STYLE_CONFIG["comparison_text_color"])
+        self.ax.set_ylabel(TEXT_CONFIG["label_alpha"], fontsize=ax_label_fs, labelpad=8, color=STYLE_CONFIG["comparison_text_color"])
+        self.ax.tick_params(axis="both", labelsize=tick_label_fs, labelcolor=STYLE_CONFIG["comparison_text_color"])
         self.ax.set_title(
             TEXT_CONFIG["title_comparison"],
-            color=STYLE_CONFIG["text_color"],
+            color=STYLE_CONFIG["comparison_title_color"],
             pad=VISUALIZER_CONFIG["title_pad"],
             fontsize=VISUALIZER_CONFIG["title_fontsize"],
             fontweight="bold"
@@ -304,11 +312,13 @@ class Visualizer:
         """Оформляет легенду графика, если на полотне присутствуют именованные элементы."""
         handles, _ = self.ax.get_legend_handles_labels()
         if handles:
+            legend_fontsize = VISUALIZER_CONFIG["legend_fontsize"]
             legend = self.ax.legend(
                 loc="upper right",
                 facecolor=STYLE_CONFIG["bg_axes"],
                 edgecolor=STYLE_CONFIG["grid_color"],
                 labelcolor=STYLE_CONFIG["text_color"],
+                fontsize=legend_fontsize,
                 framealpha=VISUALIZER_CONFIG["legend_framealpha"]
             )
             legend.get_frame().set_linewidth(VISUALIZER_CONFIG["legend_linewidth"])

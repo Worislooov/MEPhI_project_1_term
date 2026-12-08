@@ -45,7 +45,18 @@ STYLE_CONFIG: Dict[str, Any] = {
     "ray_critical_glow": "#93c5fd",
     "theory_line": "#c084fc",
     "numeric_points": "#38bdf8",
+    "lensing_point_core": "#ffffff",
+    "lensing_point_edge": "#94a3b8",
+    "lensing_line_alpha": 0.4,
     "head_core": "#ffffff",
+    # Цвета графика угла отклонения (deflection angle comparison plot)
+    "comparison_bg": "#ffffff",
+    "comparison_grid_color": "#d3d3d3",
+    "comparison_text_color": "#1a1a1a",
+    "comparison_title_color": "#1a1a1a",
+    "comparison_theory_line": "#1a1a1a",
+    "comparison_numerical_points": "#1a1a1a",
+    "comparison_numeric_line": (0.1, 0.1, 0.1, 0.5),
 }
 
 VISUALIZER_CONFIG: Dict[str, Any] = {
@@ -70,8 +81,11 @@ VISUALIZER_CONFIG: Dict[str, Any] = {
     "grid_linestyle": "--",
     "font_family": "sans-serif",
     "font_size": 10,
-    "title_fontsize": 12,
-    "title_pad": 15,
+    "title_fontsize": 16,
+    "axis_label_fontsize": 14,
+    "tick_label_fontsize": 12,
+    "legend_fontsize": 12,
+    "title_pad": 18,
     "legend_framealpha": 0.85,
     "legend_linewidth": 0.8,
     "critical_b_tolerance": 0.05,

@@ -15,6 +15,25 @@ from config import (
 )
 from simulation import PhotonSimulation
 
+
+def _round_number(value: Any, ndigits: int = 4) -> Any:
+    """Рекурсивно округляет float-значения в структуре данных до заданной точности.
+
+    Args:
+        value: Значение любого типа (float, dict, list, str, None, etc.).
+        ndigits (int, optional): Количество знаков после запятой. По умолчанию 4.
+
+    Returns:
+        То же значение, но с округленными float до ndigits знаков.
+    """
+    if isinstance(value, float):
+        return round(value, ndigits)
+    if isinstance(value, dict):
+        return {k: _round_number(v, ndigits) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_round_number(item, ndigits) for item in value]
+    return value
+
 TrajectoryData = Union[
     Tuple[np.ndarray, np.ndarray],
     Tuple[np.ndarray, np.ndarray, np.ndarray]
@@ -93,8 +112,12 @@ def save_input_to_json(
         "impact_parameters": [float(b) for b in b_list],
     }
 
+    out_path = Path(filepath)
+    ensure_output_dir(out_path.parent)
+
+    payload = _round_number(data, ndigits=4)
     with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
+        json.dump(payload, f, indent=4, ensure_ascii=False)
 
     print(MSG_CONFIG["input_created"].format(path=out_path.resolve()))
     return out_path
@@ -188,6 +211,7 @@ def save_output_to_json(
         "trajectories": rays_output,
     }
 
+    payload = _round_number(payload, ndigits=4)
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2, ensure_ascii=False)
 

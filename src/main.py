@@ -120,7 +120,7 @@ def main() -> None:
     output_json = data_dir / "main_output.json"
 
     if not input_json.exists():
-        default_b = [float(val) for val in np.linspace(0.00001, 9.0, 100)]
+        default_b = [float(val) for val in np.linspace(0.1, 9.0, 100)]
         save_input_to_json(
             filepath=input_json,
             r_s=1.0,
