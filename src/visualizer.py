@@ -46,6 +46,7 @@ class Visualizer:
         """Настраивает сетку, равный масштаб осей и базовую разметку графика."""
         ax_label_fs = VISUALIZER_CONFIG["axis_label_fontsize"]
         tick_label_fs = VISUALIZER_CONFIG["tick_label_fontsize"]
+        axis_lw = VISUALIZER_CONFIG["axis_linewidth"]
 
         self.ax.set_aspect("equal")
         self.ax.set_axisbelow(True)
@@ -53,13 +54,10 @@ class Visualizer:
         self.ax.set_xlabel(TEXT_CONFIG["axis_x"], fontsize=ax_label_fs, labelpad=8)
         self.ax.set_ylabel(TEXT_CONFIG["axis_y"], fontsize=ax_label_fs, labelpad=8)
         self.ax.tick_params(axis="both", labelsize=tick_label_fs)
-        self.ax.set_title(
-            TEXT_CONFIG["title_main"],
-            color=STYLE_CONFIG["text_color"],
-            pad=VISUALIZER_CONFIG["title_pad"],
-            fontsize=VISUALIZER_CONFIG["title_fontsize"],
-            fontweight="bold"
-        )
+        self.ax.spines["bottom"].set_linewidth(axis_lw)
+        self.ax.spines["top"].set_linewidth(axis_lw)
+        self.ax.spines["left"].set_linewidth(axis_lw)
+        self.ax.spines["right"].set_linewidth(axis_lw)
 
     def draw_black_hole(self, rs: float = 1.0) -> None:
         """Отрисовывает черную дыру как сплошной черный диск радиуса Шварцшильда.
@@ -287,16 +285,14 @@ class Visualizer:
 
         ax_label_fs = VISUALIZER_CONFIG["axis_label_fontsize"]
         tick_label_fs = VISUALIZER_CONFIG["tick_label_fontsize"]
+        axis_lw = VISUALIZER_CONFIG["axis_linewidth"]
         self.ax.set_xlabel(TEXT_CONFIG["label_b"], fontsize=ax_label_fs, labelpad=8, color=STYLE_CONFIG["comparison_text_color"])
         self.ax.set_ylabel(TEXT_CONFIG["label_alpha"], fontsize=ax_label_fs, labelpad=8, color=STYLE_CONFIG["comparison_text_color"])
         self.ax.tick_params(axis="both", labelsize=tick_label_fs, labelcolor=STYLE_CONFIG["comparison_text_color"])
-        self.ax.set_title(
-            TEXT_CONFIG["title_comparison"],
-            color=STYLE_CONFIG["comparison_title_color"],
-            pad=VISUALIZER_CONFIG["title_pad"],
-            fontsize=VISUALIZER_CONFIG["title_fontsize"],
-            fontweight="bold"
-        )
+        self.ax.spines["bottom"].set_linewidth(axis_lw)
+        self.ax.spines["top"].set_linewidth(axis_lw)
+        self.ax.spines["left"].set_linewidth(axis_lw)
+        self.ax.spines["right"].set_linewidth(axis_lw)
 
     def set_limits(self, x_limit: Tuple[float, float], y_limit: Tuple[float, float]) -> None:
         """Задает видимые границы координатной сетки графика.
